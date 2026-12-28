@@ -149,3 +149,4 @@ Personal project, not affiliated with Garmin, Intervals.icu, MyWhoosh, Cloudflar
 AI analysis is not medical advice.
 
 [MIT](LICENSE) license.
+
