@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.4.0 (2026-12-28)
+- Coaching rules remembered across conversations.
+- `review_period`: totals and planned versus done, computed by the server.
+- `compare_workout` (step by step) and `get_activity_splits` (splits, heart rate drift).
+- Create or move several workouts at once; `move_workouts` replaces `move_workout`.
+- Calendar notes, weekly targets, mark a workout as done, manual sessions.
+- Nutrition, weight and blood pressure logging; gear list; activity rename, tags, race flag, pairing.
+- Fix: readiness no longer says "green" when both sleep and HRV are missing.
+- After updating, reconnect the connector in Claude to see the new tools.
+
 ## 1.3.0 (2026-12-28)
 - The project is renamed `endurance-coach-mcp`.
 - `check_setup`: finds what is missing in your configuration.

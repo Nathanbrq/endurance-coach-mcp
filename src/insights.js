@@ -65,8 +65,8 @@ export function readiness(wellness, date) {
 
   const missing = ['sleepSecs', 'hrv', 'restingHR'].filter((k) => today[k] == null);
   let verdict = flags.length >= 2 || today.injury >= 4 ? 'red' : flags.length ? 'amber' : 'green';
-  // Without any night data, "green" would be a guess.
-  if (verdict === 'green' && missing.length === 3) verdict = 'unknown';
+  // Without sleep nor HRV, "green" would be a guess: resting HR and load are not enough.
+  if (verdict === 'green' && today.sleepSecs == null && today.hrv == null) verdict = 'unknown';
   return {
     date,
     verdict,

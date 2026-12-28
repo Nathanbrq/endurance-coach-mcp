@@ -16,6 +16,15 @@ Chacun déploie **sa propre copie**, avec ses propres clés. Aucune donnée ne p
 
 - Aussi : déplacer des séances, noter effort et douleurs, noter ses indisponibilités, mettre à jour ses seuils (avec accord).
 - Coach : forme du jour (vert, orange, rouge) selon des règles fixes, et diagnostic de la configuration.
+- Mémoire : vos règles de coaching (disponibilités, contraintes, préférences), stockées dans votre propre Worker.
+- Analyse : bilan semaine, mois ou saison, prévu contre réalisé étape par étape, temps au kilomètre et dérive cardiaque.
+- Planification : plusieurs séances créées ou déplacées d'un coup, notes et objectifs hebdomadaires.
+- Suivi : nutrition, poids, tension, séances faites sans montre, matériel et retouches d'activités.
+
+Essayez : *« Retiens que je ne peux pas courir le midi les semaines d'école »*, *« Fais le bilan de mon mois »*,
+*« Compare mes intervalles d'hier avec ce qui était prévu »*.
+
+Le prévu contre réalisé associe les étapes une à une quand leur nombre est le même ; sinon Claude fait la correspondance.
 
 ## Montres compatibles
 Tout passe par Intervals.icu : le connecteur n'est pas lié à une marque.
@@ -86,7 +95,7 @@ Tu es mon coach [triathlon]. Envoie-moi mon récap du matin, court et lisible su
 
 Source : mon connecteur d'entraînement (Intervals.icu). S'il est indisponible ou en erreur, dis-le et n'invente aucune donnée.
 
-Lis les valeurs à jour à chaque fois, sans rien supposer : poids (dernière pesée du bien-être, sinon profil), FTP
+Lis mes règles de coaching, puis les valeurs à jour à chaque fois, sans rien supposer : poids (dernière pesée du bien-être, sinon profil), FTP
 (profil), niveau à pied (meilleures allures des 90 derniers jours), courses et objectifs (calendrier sur 12 mois),
 bien-être des 14 derniers jours, activités des 7 derniers jours, séances d'hier à J+2.
 
@@ -112,7 +121,7 @@ Créez une seconde tâche planifiée, par exemple chaque dimanche à 9h.
 Tu es mon coach [triathlon]. Envoie-moi mon bilan de la semaine, court et lisible sur téléphone.
 
 Source : mon connecteur d'entraînement (Intervals.icu). S'il est indisponible ou en erreur, dis-le et n'invente aucune donnée.
-Lis les valeurs à jour à chaque fois : seuils, courses et objectifs, bien-être des 14 derniers jours, activités et
+Lis mes règles de coaching, puis les valeurs à jour à chaque fois : seuils, courses et objectifs, bien-être des 14 derniers jours, activités et
 séances prévues de lundi dernier à aujourd'hui, séances prévues la semaine prochaine.
 
 1. État du jour : sommeil, VFC, FC au repos, forme (ctl), fatigue (atl). Verdict : vert, orange ou rouge.

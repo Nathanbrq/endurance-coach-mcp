@@ -32,12 +32,14 @@ const INTERVAL = ['type', 'label', 'distance', 'moving_time', 'elapsed_time', 'a
   'intensity', 'zone', 'total_elevation_gain', 'decoupling'];
 
 const EVENT = ['id', 'start_date_local', 'end_date_local', 'category', 'type', 'name', 'description', 'distance', 'moving_time',
-  'icu_training_load', 'paired_activity_id'];
+  'icu_training_load', 'paired_activity_id',
+  'for_week', 'load_target', 'time_target', 'distance_target'];
 
 export const activities = list((a) => pick(a, ACTIVITY));
 export const activity = (a) => ({ ...pick(a, ACTIVITY), intervals: (a.icu_intervals ?? []).map((i) => pick(i, INTERVAL)) });
 export const event = (e) => pick(e, EVENT);
 export const events = list(event);
+export const gear = list((g) => pick(g, ['id', 'type', 'name', 'distance', 'time', 'activities', 'retired']));
 
 export const wellness = list((d) => {
   const { updated, tempWeight, tempRestingHR, sportInfo, ...rest } = d;

@@ -1,11 +1,17 @@
 // Stateless MCP server (Streamable HTTP, JSON responses) on top of the Intervals.icu API.
 import * as format from './format.js';
 import * as insights from './insights.js';
+import * as analysis from './analysis.js';
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const DAY = 86_400_000;
 const DAYS_OFF = ['HOLIDAY', 'SICK', 'INJURED'];
 const FEELINGS = ['soreness', 'fatigue', 'stress', 'mood', 'motivation', 'injury'];
+const RACES = ['RACE_A', 'RACE_B', 'RACE_C'];
+const SPORTS = ['Run', 'Ride', 'Swim', 'WeightTraining'];
+const RULES_KEY = 'coach:rules';
+const NUTRITION = { kcal: 'kcalConsumed', carbs_g: 'carbohydrates', protein_g: 'protein', fat_g: 'fatTotal', weight_kg: 'weight', systolic: 'systolic', diastolic: 'diastolic' };
+const NUTRITION_MAX = { kcal: 15000, carbs_g: 2000, protein_g: 600, fat_g: 600, weight_kg: 250, systolic: 260, diastolic: 180 };
 const LIMITS = { ftp: [50, 600], lthr: [80, 220], max_hr: [100, 240] };
 
 const range = {
@@ -15,7 +21,7 @@ const range = {
 const workout = {
   date: { type: 'string', description: 'Planned date YYYY-MM-DD' },
   name: { type: 'string', description: 'Workout or race name' },
-  sport: { type: 'string', enum: ['Run', 'Ride', 'Swim', 'WeightTraining'], description: 'Sport (WeightTraining = strength session)' },
+  sport: { type: 'string', enum: SPORTS, description: 'Sport (WeightTraining = strength session)' },
   steps: {
     type: 'string',
     description:
@@ -46,6 +52,14 @@ function checkScore(name, v, max) {
 }
 function activityId(v) {
   if (!/^i?\d+$/.test(v ?? '')) throw new Error('Invalid activity id');
+  return v;
+}
+function checkNumber(name, v, min, max) {
+  if (typeof v !== 'number' || !Number.isFinite(v) || v < min || v > max) throw new Error(`${name} must be between ${min} and ${max}`);
+  return v;
+}
+function checkList(name, v) {
+  if (!Array.isArray(v) || !v.length || v.length > 30) throw new Error(`${name} must contain 1 to 30 items`);
   return v;
 }
 function eventId(v) {
@@ -85,8 +99,8 @@ const event = (a, category = 'WORKOUT') => ({
 
 async function onlyWorkout(env, id, extra = []) {
   const found = await api(env, `/events/${eventId(id)}`);
-  if (!['WORKOUT', 'RACE_A', 'RACE_B', 'RACE_C', ...extra].includes(found.category)) {
-    throw new Error("This event is neither a workout nor a race: leaving it untouched.");
+  if (!['WORKOUT', ...RACES, ...extra].includes(found.category)) {
+    throw new Error("This kind of event cannot be changed here: leaving it untouched.");
   }
   return found;
 }
@@ -111,7 +125,8 @@ const tools = [
     annotations: read,
     run: async (env, a) => {
       const date = checkDate(a.date);
-      return insights.readiness(await api(env, `/wellness?oldest=${addDays(date, -14)}&newest=${date}`), date);
+      const [wellness, rules] = await Promise.all([api(env, `/wellness?oldest=${addDays(date, -14)}&newest=${date}`), env.OAUTH_KV.get(RULES_KEY)]);
+      return { ...insights.readiness(wellness, date), coaching_rules: rules };
     },
   },
   {
@@ -200,43 +215,56 @@ const tools = [
   },
   {
     name: 'delete_workout',
-    description: 'Delete a planned workout, race or unavailability.',
+    description: 'Delete a planned workout, race, unavailability, note or weekly target. Ask first.',
     inputSchema: schema({ id: { type: 'integer' } }, ['id']),
     annotations: { readOnlyHint: false, destructiveHint: true },
     run: async (env, a) => {
-      await onlyWorkout(env, a.id, DAYS_OFF);
+      await onlyWorkout(env, a.id, [...DAYS_OFF, 'NOTE', 'TARGET']);
       return api(env, `/events/${a.id}`, 'DELETE');
     },
   },
   {
-    name: 'move_workout',
+    name: 'move_workouts',
     description:
-      'Move a planned workout or race to another date, keeping its content. For "reorganize my week": read the plan first ' +
-      'and keep the weekly load about the same. If a simple move is enough, do it and say so. If other workouts must be ' +
-      'moved or changed, show the new plan and wait for approval before writing anything.',
-    inputSchema: schema({ id: { type: 'integer' }, date: { type: 'string', description: 'New date YYYY-MM-DD' } }, ['id', 'date']),
+      'Move one or several planned workouts or races to other dates, keeping their content. For "reorganize my week": read the plan ' +
+      'and the coaching rules first, and keep the weekly load about the same. If a simple move of one session is enough, do it and ' +
+      'say so. If several sessions change, show the new plan and wait for approval before writing anything.',
+    inputSchema: schema({ moves: { type: 'array', minItems: 1, maxItems: 30, items: schema(
+      { id: { type: 'integer' }, date: { type: 'string', description: 'New date YYYY-MM-DD' } }, ['id', 'date']) } }, ['moves']),
     annotations: { readOnlyHint: false, destructiveHint: true },
     run: async (env, a) => {
-      const date = checkDate(a.date);
-      const found = await onlyWorkout(env, a.id);
-      const body = { start_date_local: `${date}T${found.start_date_local?.slice(11) || '00:00:00'}` };
-      if (found.end_date_local && found.start_date_local) {
-        const days = Math.round((Date.parse(found.end_date_local.slice(0, 10)) - Date.parse(found.start_date_local.slice(0, 10))) / DAY);
-        body.end_date_local = `${addDays(date, days)}T00:00:00`;
+      // Check everything before the first write, so that a bad item does not leave the week half moved.
+      const moves = await Promise.all(checkList('moves', a.moves).map(async (m) => {
+        const date = checkDate(m.date);
+        return { id: m.id, date, found: await onlyWorkout(env, m.id) };
+      }));
+      const moved = [];
+      for (const { id, date, found } of moves) {
+        const body = { start_date_local: `${date}T${found.start_date_local?.slice(11) || '00:00:00'}` };
+        if (found.end_date_local && found.start_date_local) {
+          const days = Math.round((Date.parse(found.end_date_local.slice(0, 10)) - Date.parse(found.start_date_local.slice(0, 10))) / DAY);
+          body.end_date_local = `${addDays(date, days)}T00:00:00`;
+        }
+        try {
+          moved.push(format.event(await api(env, `/events/${id}`, 'PUT', body)));
+        } catch (e) {
+          throw new Error(`Moved ${moved.length} of ${moves.length}, then failed on ${id}: ${e.message}`);
+        }
       }
-      return api(env, `/events/${a.id}`, 'PUT', body).then(format.event);
+      return moved;
     },
   },
   {
     name: 'log_activity_feedback',
-    description: 'Record how a completed activity felt. rpe: 1 (very easy) to 10 (maximal). feel: 1 (strong) to 5 (weak). note is added to the description.',
-    inputSchema: schema({ id: { type: 'string' }, rpe: score(10), feel: score(5), note: { type: 'string' } }, ['id']),
+    description: 'Record how a completed activity felt. rpe: 1 (very easy) to 10 (maximal). feel: 1 (strong) to 5 (weak). carbs_g: carbohydrates eaten during it. note is added to the description.',
+    inputSchema: schema({ id: { type: 'string' }, rpe: score(10), feel: score(5), carbs_g: { type: 'integer' }, note: { type: 'string' } }, ['id']),
     annotations: { readOnlyHint: false, destructiveHint: false },
     run: async (env, a) => {
       const id = activityId(a.id);
       const body = {};
       if (a.rpe !== undefined) body.icu_rpe = checkScore('rpe', a.rpe, 10);
       if (a.feel !== undefined) body.feel = checkScore('feel', a.feel, 5);
+      if (a.carbs_g !== undefined) body.carbs_ingested = checkNumber('carbs_g', a.carbs_g, 0, 2000);
       if (a.note) body.description = append((await call(env, `/activity/${id}`)).description, a.note);
       if (!Object.keys(body).length) throw new Error('Nothing to record');
       return format.activities([await call(env, `/activity/${id}`, 'PUT', body)])[0];
@@ -246,13 +274,18 @@ const tools = [
     name: 'log_wellness',
     description:
       'Record how the athlete feels on a day. Scores go from 1 (best) to 4 (worst): soreness, fatigue, stress, mood, ' +
-      'motivation, injury (1 = none). Put where it hurts in comment. Only the given fields change.',
-    inputSchema: schema({ date: { type: 'string', description: 'YYYY-MM-DD' }, ...Object.fromEntries(FEELINGS.map((k) => [k, score(4)])), comment: { type: 'string' } }, ['date']),
+      'motivation, injury (1 = none). Put where it hurts in comment. Also daily nutrition totals (kcal, grams), weight and ' +
+      'blood pressure; these replace the value of the day, so add to what is already logged. Only the given fields change.',
+    inputSchema: schema({ date: { type: 'string', description: 'YYYY-MM-DD' }, ...Object.fromEntries(FEELINGS.map((k) => [k, score(4)])),
+      ...Object.fromEntries(Object.keys(NUTRITION).map((k) => [k, { type: 'number' }])), comment: { type: 'string' } }, ['date']),
     annotations: { readOnlyHint: false, destructiveHint: false },
     run: async (env, a) => {
       const date = checkDate(a.date);
       const body = {};
       for (const k of FEELINGS) if (a[k] !== undefined) body[k] = checkScore(k, a[k], 4);
+      for (const [k, field] of Object.entries(NUTRITION)) {
+        if (a[k] !== undefined) body[field] = checkNumber(k, a[k], 0, NUTRITION_MAX[k]);
+      }
       if (a.comment) body.comments = append((await api(env, `/wellness/${date}`)).comments, a.comment);
       if (!Object.keys(body).length) throw new Error('Nothing to record');
       return format.wellness([await api(env, `/wellness/${date}`, 'PUT', body)])[0];
@@ -307,6 +340,169 @@ const tools = [
       return { sport: a.sport, before: only(before), after: only(after), threshold_pace_unit: 'm/s' };
     },
   },
+  {
+    name: 'get_coaching_rules',
+    description: 'The athlete\'s standing rules and preferences (availability, constraints, goals). Read them before planning or advising.',
+    inputSchema: schema({}, []),
+    annotations: read,
+    run: async (env) => ({ rules: (await env.OAUTH_KV.get(RULES_KEY)) ?? '' }),
+  },
+  {
+    name: 'save_coaching_rules',
+    description:
+      'Save the standing rules used in every future conversation. It replaces the whole text: read the current rules first, ' +
+      'keep what still applies, show the result and save only when the athlete asks or approves. An empty string erases them. ' +
+      'Store training preferences only, never passwords, keys or sensitive personal data.',
+    inputSchema: schema({ rules: { type: 'string', maxLength: 4000 } }, ['rules']),
+    annotations: { readOnlyHint: false, destructiveHint: true },
+    run: async (env, a) => {
+      if (typeof a.rules !== 'string' || a.rules.length > 4000) throw new Error('rules must be a text of 4000 characters maximum');
+      if (a.rules.trim()) await env.OAUTH_KV.put(RULES_KEY, a.rules.trim());
+      else await env.OAUTH_KV.delete(RULES_KEY);
+      return { rules: a.rules.trim() };
+    },
+  },
+  {
+    name: 'review_period',
+    description:
+      'Week, month or season review computed by the server: totals per sport, planned versus done, missed sessions, load per ' +
+      'week or month, sleep and fitness. 400 days maximum. Use it rather than adding up activities yourself.',
+    inputSchema: schema({ ...range, group_by: { type: 'string', enum: ['week', 'month'] } }, ['oldest', 'newest']),
+    annotations: read,
+    run: async (env, a) => {
+      const q = period(a);
+      const days = (Date.parse(a.newest) - Date.parse(a.oldest)) / DAY;
+      if (!(days >= 0 && days <= 400)) throw new Error('The period must be between 1 and 400 days');
+      const [activities, events, wellness] = await Promise.all([api(env, `/activities?${q}`), api(env, `/events?${q}`), api(env, `/wellness?${q}`)]);
+      return analysis.review({ activities, events, wellness, oldest: a.oldest, newest: a.newest,
+        today: new Date().toISOString().slice(0, 10), groupBy: a.group_by });
+    },
+  },
+  {
+    name: 'compare_workout',
+    description:
+      'Planned versus done, step by step, for one activity. Uses the paired planned workout; give event_id if the activity is ' +
+      'not paired. Power, pace and heart rate targets are in the units written in the plan.',
+    inputSchema: schema({ activity_id: { type: 'string' }, event_id: { type: 'integer' } }, ['activity_id']),
+    annotations: read,
+    run: async (env, a) => {
+      const activity = await call(env, `/activity/${activityId(a.activity_id)}?intervals=true`);
+      const id = a.event_id ?? activity.paired_event_id;
+      if (!id) throw new Error('This activity is not paired with a planned workout: give event_id (see get_planned).');
+      return analysis.compare(activity, await api(env, `/events/${eventId(id)}`));
+    },
+  },
+  {
+    name: 'get_activity_splits',
+    description: 'Splits every N meters (default 1000) with time, heart rate and power, plus heart rate drift. For swim use 100.',
+    inputSchema: schema({ id: { type: 'string' }, every_meters: { type: 'integer', minimum: 50, maximum: 50000 } }, ['id']),
+    annotations: read,
+    run: async (env, a) => {
+      const every = a.every_meters === undefined ? 1000 : checkNumber('every_meters', a.every_meters, 50, 50000);
+      return analysis.splits(await call(env, `/activity/${activityId(a.id)}/streams.json?types=time,distance,heartrate,watts`), every);
+    },
+  },
+  {
+    name: 'create_workouts',
+    description: 'Create several planned workouts at once (a week or a block, 30 maximum). Show the plan and wait for approval first.',
+    inputSchema: schema({ workouts: { type: 'array', minItems: 1, maxItems: 30, items: schema(workout, ['date', 'name', 'sport', 'steps']) } }, ['workouts']),
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    run: async (env, a) => {
+      const events = checkList('workouts', a.workouts).map((w) => {
+        if (!SPORTS.includes(w.sport)) throw new Error(`sport must be one of ${SPORTS.join(', ')}`);
+        return event(w);
+      });
+      return format.events(await api(env, '/events/bulk', 'POST', events));
+    },
+  },
+  {
+    name: 'add_note',
+    description: 'Add a note to the calendar. for_week = true shows it on the whole week, for example a training phase.',
+    inputSchema: schema({ date: { type: 'string', description: 'YYYY-MM-DD' }, name: { type: 'string' }, text: { type: 'string' },
+      for_week: { type: 'boolean' } }, ['date', 'name']),
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    run: (env, a) => api(env, '/events', 'POST', { category: 'NOTE', start_date_local: `${checkDate(a.date)}T00:00:00`,
+      name: a.name, description: a.text, for_week: a.for_week === true }).then(format.event),
+  },
+  {
+    name: 'set_week_target',
+    description: 'Set the weekly objective of one sport (load, hours, km). Any date of the week is accepted. Replaces the existing one.',
+    inputSchema: schema({ date: { type: 'string', description: 'YYYY-MM-DD' }, sport: { type: 'string', enum: SPORTS },
+      load: { type: 'integer' }, hours: { type: 'number' }, km: { type: 'number' } }, ['date', 'sport']),
+    annotations: { readOnlyHint: false, destructiveHint: true },
+    run: async (env, a) => {
+      if (!SPORTS.includes(a.sport)) throw new Error(`sport must be one of ${SPORTS.join(', ')}`);
+      const date = checkDate(a.date);
+      const start = addDays(date, -((new Date(`${date}T00:00:00Z`).getUTCDay() + 6) % 7));
+      const body = { category: 'TARGET', type: a.sport, start_date_local: `${start}T00:00:00`, name: 'Weekly target' };
+      if (a.load !== undefined) body.load_target = checkNumber('load', a.load, 0, 3000);
+      if (a.hours !== undefined) body.time_target = Math.round(checkNumber('hours', a.hours, 0, 60) * 3600);
+      if (a.km !== undefined) body.distance_target = Math.round(checkNumber('km', a.km, 0, 2000) * 1000);
+      if (body.load_target === undefined && body.time_target === undefined && body.distance_target === undefined) throw new Error('Give load, hours or km');
+      const found = (await api(env, `/events?oldest=${start}&newest=${start}&category=TARGET`))
+        .find((e) => e.category === 'TARGET' && e.type === a.sport);
+      return (found ? api(env, `/events/${found.id}`, 'PUT', body) : api(env, '/events', 'POST', body)).then(format.event);
+    },
+  },
+  {
+    name: 'mark_done',
+    description: 'Record a planned workout as done without a watch file: creates a matching manual activity.',
+    inputSchema: schema({ id: { type: 'integer' } }, ['id']),
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    run: async (env, a) => {
+      await onlyWorkout(env, a.id);
+      return format.activities([await api(env, `/events/${a.id}/mark-done`, 'POST')])[0];
+    },
+  },
+  {
+    name: 'add_activity',
+    description: 'Log a session done without a watch. Do not use it for a session the watch already recorded.',
+    inputSchema: schema({ date: { type: 'string', description: 'YYYY-MM-DD' }, time: { type: 'string', description: 'HH:MM' },
+      sport: { type: 'string', enum: SPORTS }, name: { type: 'string' }, minutes: { type: 'number' }, km: { type: 'number' },
+      rpe: score(10), note: { type: 'string' } }, ['date', 'sport', 'name', 'minutes']),
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    run: async (env, a) => {
+      if (!SPORTS.includes(a.sport)) throw new Error(`sport must be one of ${SPORTS.join(', ')}`);
+      const time = a.time ?? '12:00';
+      if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) throw new Error('time must be HH:MM');
+      const seconds = Math.round(checkNumber('minutes', a.minutes, 1, 2880) * 60);
+      const body = { type: a.sport, name: a.name, start_date_local: `${checkDate(a.date)}T${time}:00`,
+        moving_time: seconds, elapsed_time: seconds, description: a.note };
+      if (a.km !== undefined) body.distance = Math.round(checkNumber('km', a.km, 0, 2000) * 1000);
+      if (a.rpe !== undefined) body.icu_rpe = checkScore('rpe', a.rpe, 10);
+      return format.activities([await api(env, '/activities/manual', 'POST', body)])[0];
+    },
+  },
+  {
+    name: 'get_gear',
+    description: 'Bikes, shoes and other gear with their ids and usage.',
+    inputSchema: schema({}, []),
+    annotations: read,
+    run: async (env) => format.gear(await api(env, '/gear')),
+  },
+  {
+    name: 'update_activity',
+    description:
+      'Fix a completed activity: name, gear (id from get_gear), race flag, tags (replaces them), or pair it with a planned ' +
+      'workout (event_id). It cannot delete activities.',
+    inputSchema: schema({ id: { type: 'string' }, name: { type: 'string' }, gear_id: { type: 'string' }, race: { type: 'boolean' },
+      tags: { type: 'array', items: { type: 'string' } }, event_id: { type: 'integer' } }, ['id']),
+    annotations: { readOnlyHint: false, destructiveHint: true },
+    run: async (env, a) => {
+      const id = activityId(a.id);
+      const body = {};
+      if (a.name) body.name = String(a.name);
+      if (a.gear_id) body.gear = { id: String(a.gear_id) };
+      if (typeof a.race === 'boolean') body.race = a.race;
+      if (Array.isArray(a.tags)) body.tags = a.tags.map(String);
+      if (a.event_id !== undefined) {
+        await onlyWorkout(env, a.event_id);
+        body.paired_event_id = a.event_id;
+      }
+      if (!Object.keys(body).length) throw new Error('Nothing to change');
+      return format.activities([await call(env, `/activity/${id}`, 'PUT', body)])[0];
+    },
+  },
 ];
 
 const VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26'];
@@ -328,7 +524,8 @@ export async function handleMcp(request, env) {
     return reply({
       protocolVersion: VERSIONS.includes(params.protocolVersion) ? params.protocolVersion : VERSIONS[0],
       capabilities: { tools: {} },
-      serverInfo: { name: 'endurance-coach', version: '1.3.0' },
+      serverInfo: { name: 'endurance-coach', version: '1.4.0' },
+      instructions: 'Read get_coaching_rules before planning or advising. Show plans and wait for approval before writing several events.',
     });
   }
   if (method === 'ping') return reply({});

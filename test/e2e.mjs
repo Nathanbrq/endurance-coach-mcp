@@ -8,8 +8,23 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const calls = [];
+const march = (id, date, extra) => ({ id, start_date_local: `${date}T08:00:00`, type: 'Run', ...extra });
 function reply(url) {
+  if (url.includes('oldest=2026-03-02')) {
+    if (url.includes('/activities')) return [march('a', '2026-03-03', { moving_time: 3600, distance: 12000, icu_training_load: 60, paired_event_id: 21 }),
+      march('b', '2026-03-10', { moving_time: 3600, distance: 10000, icu_training_load: 50 })];
+    if (url.includes('/events')) return [march(21, '2026-03-03', { category: 'WORKOUT', icu_training_load: 65 }), march(22, '2026-03-05', { category: 'WORKOUT', name: 'Missed' })];
+    return [{ id: '2026-03-02', ctl: 20, atl: 22, sleepSecs: 25200 }];
+  }
+  if (url.endsWith('/events/9')) return { id: 9, category: 'WORKOUT', workout_doc: { steps: [{ reps: 2, steps: [{ distance: 1000, pace: { value: 100, units: '%pace' } }, { duration: 120 }] }] } };
+  if (url.includes('/activity/i50/streams')) {
+    const time = Array.from({ length: 181 }, (_, i) => i * 10);
+    return [{ type: 'time', data: time }, { type: 'distance', data: time.map((t) => t * (10 / 3)) },
+      { type: 'heartrate', data: time.map((t) => (t < 900 ? 140 : 155)) }];
+  }
+  if (url.includes('/activity/i50')) return { id: 'i50', paired_event_id: 9, icu_intervals: [1, 2, 3, 4].map(() => ({ type: 'WORK', moving_time: 240 })) };
   if (url.includes('/events?') || url.includes('/activities?oldest=2026-12-11')) return [];
+  if (url.endsWith('/events/6')) return { id: 6, category: 'SEASON_START' };
   if (url.endsWith('/events/7')) return { id: 7, category: 'NOTE' };
   if (url.endsWith('/events/8')) return { id: 8, category: 'WORKOUT', start_date_local: '2026-12-28T00:00:00', end_date_local: '2026-12-29T00:00:00' };
   if (url.includes('/sport-settings/')) return { ftp: 260, threshold_pace: 4 };
@@ -76,7 +91,7 @@ try {
     headers: { Authorization: `Bearer ${tok.access_token}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) })).json();
   assert.equal((await rpc('initialize', { protocolVersion: '2025-06-18' })).result.protocolVersion, '2025-06-18');
-  assert.equal((await rpc('tools/list')).result.tools.length, 18);
+  assert.equal((await rpc('tools/list')).result.tools.length, 30);
   const call = async (name, args) => (await rpc('tools/call', { name, arguments: args })).result;
   assert.equal((await call('get_wellness', { oldest: '2026-12-01', newest: '2026-12-22' })).content[0].text, '[{"id":"2026-12-22","hrv":55,"ride_eftp":225}]');
   assert.equal((await call('get_profile', {})).content[0].text,
@@ -99,7 +114,7 @@ try {
   assert.equal(JSON.parse(calls.at(-1).body).type, 'WeightTraining');
   await call('get_power_curve', {});
   assert.ok(calls.at(-1).url.endsWith('/power-curves?type=Ride&curves=90d'));
-  assert.equal((await call('delete_workout', { id: 7 })).isError, true);
+  assert.equal((await call('delete_workout', { id: 6 })).isError, true);
   assert.ok(!calls.some((c) => c.method === 'DELETE'));
   assert.equal((await call('get_activities', { oldest: 'x', newest: 'y' })).isError, true);
   const json = async (name, args) => JSON.parse((await call(name, args)).content[0].text);
@@ -110,7 +125,7 @@ try {
   const report = await json('check_setup', { today: '2026-12-24' });
   assert.ok(report.to_fix.some((m) => m.startsWith('No watch is linked')));
   const sent = () => JSON.parse(calls.at(-1).body);
-  await call('move_workout', { id: 8, date: '2026-12-31' });
+  await call('move_workouts', { moves: [{ id: 8, date: '2026-12-31' }] });
   assert.deepEqual(sent(), { start_date_local: '2026-12-31T00:00:00', end_date_local: '2027-01-01T00:00:00' });
   await call('log_activity_feedback', { id: 'i42', rpe: 7, feel: 2, note: 'calf' });
   assert.deepEqual(sent(), { icu_rpe: 7, feel: 2, description: 'before\ncalf' });
@@ -125,13 +140,70 @@ try {
   const n = writes();
   assert.equal((await call('update_threshold', { sport: 'Ride', ftp: 2600 })).isError, true);
   assert.equal((await call('log_wellness', { date: '2026-12-24', fatigue: 9 })).isError, true);
-  assert.equal((await call('move_workout', { id: 7, date: '2026-12-31' })).isError, true);
+  // One bad item: nothing at all is written.
+  assert.equal((await call('move_workouts', { moves: [{ id: 8, date: '2026-12-31' }, { id: 7, date: '2026-12-31' }] })).isError, true);
   assert.equal(writes(), n);
+
+  // 1.4: rules, review, comparison, splits and the new writes.
+  assert.equal((await json('get_coaching_rules', {})).rules, '');
+  await call('save_coaching_rules', { rules: ' No running at lunch ' });
+  assert.equal((await json('get_coaching_rules', {})).rules, 'No running at lunch');
+  const morning = await json('get_readiness', { date: '2026-11-10' });
+  assert.equal(morning.coaching_rules, 'No running at lunch');
+  // Resting HR alone is not enough to say "green".
+  assert.equal((await json('get_readiness', { date: '2026-11-15' })).verdict, 'unknown');
+  await call('save_coaching_rules', { rules: '' });
+  assert.equal((await json('get_coaching_rules', {})).rules, '');
+
+  const review = await json('review_period', { oldest: '2026-03-02', newest: '2026-03-15' });
+  assert.deepEqual(review.totals, { Run: { count: 2, hours: 2, km: 22, load: 110 } });
+  assert.equal(review.plan.sessions, 2);
+  assert.equal(review.plan.done, 1);
+  assert.equal(review.plan.missed[0].id, 22);
+  assert.deepEqual(review.weeks.map((w) => [w.start, w.sessions]), [['2026-03-02', 1], ['2026-03-09', 1]]);
+  assert.equal((await call('review_period', { oldest: '2024-01-01', newest: '2026-01-01' })).isError, true);
+
+  const cmp = await json('compare_workout', { activity_id: 'i50' });
+  assert.equal(cmp.aligned, true);
+  assert.equal(cmp.steps.length, 4);
+  assert.equal(cmp.steps[0].planned.meters, 1000);
+  assert.equal(cmp.steps[0].done.seconds, 240);
+
+  const split = await json('get_activity_splits', { id: 'i50' });
+  assert.equal(split.splits.length, 6);
+  assert.equal(split.splits[0].seconds_per_km, 300);
+  assert.ok(split.heart_rate_drift_percent > 5);
+
+  await call('create_workouts', { workouts: [{ date: '2026-12-29', name: 'A', sport: 'Run', steps: '- 30m Z2 HR' }, { date: '2026-12-30', name: 'B', sport: 'Swim', steps: '- 1000mtr' }] });
+  assert.ok(calls.at(-1).url.endsWith('/events/bulk'));
+  assert.equal(sent().length, 2);
+  await call('add_note', { date: '2027-01-04', name: 'Base phase', for_week: true });
+  assert.equal(sent().category, 'NOTE');
+  await call('set_week_target', { date: '2027-01-07', sport: 'Run', hours: 3.5, km: 40 });
+  assert.deepEqual([calls.at(-1).method, sent().start_date_local, sent().time_target, sent().distance_target], ['POST', '2027-01-04T00:00:00', 12600, 40000]);
+  await call('add_activity', { date: '2026-12-28', sport: 'WeightTraining', name: 'Renfo', minutes: 45, rpe: 5 });
+  assert.ok(calls.at(-1).url.endsWith('/activities/manual'));
+  assert.equal(sent().moving_time, 2700);
+  await call('mark_done', { id: 8 });
+  assert.ok(calls.at(-1).url.endsWith('/events/8/mark-done'));
+  await call('update_activity', { id: 'i42', name: 'Tempo', event_id: 8 });
+  assert.deepEqual(sent(), { name: 'Tempo', paired_event_id: 8 });
+  await call('get_gear', {});
+  assert.ok(calls.at(-1).url.endsWith('/gear'));
+  await call('log_wellness', { date: '2026-12-24', carbs_g: 420, kcal: 3000 });
+  assert.deepEqual(sent(), { kcalConsumed: 3000, carbohydrates: 420 });
+  const before = writes();
+  assert.equal((await call('create_workouts', { workouts: [] })).isError, true);
+  assert.equal((await call('add_activity', { date: '2026-12-28', sport: 'Run', name: 'x', minutes: -5 })).isError, true);
+  assert.equal((await call('update_activity', { id: 'i42', event_id: 7 })).isError, true);
+  assert.equal((await call('mark_done', { id: 7 })).isError, true);
+  assert.equal(writes(), before);
+
   for (let i = 0; i < 4; i++) await submit('faux');
   assert.equal((await submit('faux')).status, 429);
   console.log('ALL TESTS PASSED');
 } catch (e) {
-  console.error(e.message, '\n', log.slice(-3000));
+  console.error(e.message, "\n", e.stack.split("\n").filter((l) => l.includes("e2e.mjs")).join("\n"), "\n", log.slice(-600));
   process.exitCode = 1;
 } finally {
   process.kill(-dev.pid);

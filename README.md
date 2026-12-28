@@ -16,6 +16,15 @@ Everyone deploys **their own copy**, with their own keys. No data goes through t
 
 - Also: move workouts, log effort and soreness, mark days off, update thresholds (on your approval).
 - Coach: daily readiness (green, amber, red) from fixed rules, and a setup check.
+- Memory: your coaching rules (availability, constraints, preferences), stored in your own Worker.
+- Analysis: week, month or season review, planned versus done step by step, splits and heart rate drift.
+- Planning: several sessions created or moved at once, notes and weekly targets.
+- Logging: nutrition, weight, blood pressure, sessions done without a watch, gear and activity fixes.
+
+Try: *"Remember that I cannot run at lunch on school weeks"*, *"Review my month"*,
+*"Compare yesterday's intervals with the plan"*.
+
+Planned-versus-done pairs steps one to one when both have the same number of steps; otherwise Claude matches them.
 
 ## Supported watches
 Everything goes through Intervals.icu, so the connector is not tied to one brand.
@@ -86,7 +95,7 @@ You are my [triathlon] coach. Send me my morning briefing, short and readable on
 
 Source: my training connector (Intervals.icu). If it is unavailable or returns an error, say so and never make up data.
 
-Read current values every time, without assuming any: weight (latest wellness entry, otherwise profile), FTP
+Read my coaching rules, then read current values every time, without assuming any: weight (latest wellness entry, otherwise profile), FTP
 (profile), running level (best paces over the last 90 days), races and goals (calendar, next 12 months),
 wellness over the last 14 days, activities over the last 7 days, planned workouts from yesterday to 2 days ahead.
 
@@ -112,7 +121,7 @@ Create a second scheduled task, for example every Sunday at 9:00.
 You are my [triathlon] coach. Send me my weekly review, short and readable on a phone.
 
 Source: my training connector (Intervals.icu). If it is unavailable or returns an error, say so and never make up data.
-Read current values every time: thresholds, races and goals, wellness of the last 14 days, activities and planned
+Read my coaching rules, then read current values every time: thresholds, races and goals, wellness of the last 14 days, activities and planned
 workouts from last Monday to today, planned workouts of next week.
 
 1. Status today: sleep, HRV, resting HR, fitness (ctl), fatigue (atl). Verdict: green, amber or red.
@@ -149,4 +158,3 @@ Personal project, not affiliated with Garmin, Intervals.icu, MyWhoosh, Cloudflar
 AI analysis is not medical advice.
 
 [MIT](LICENSE) license.
-
