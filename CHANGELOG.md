@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.0 (2026-12-28)
+- The project is renamed `endurance-coach-mcp`.
+- `check_setup`: finds what is missing in your configuration.
+- `get_readiness`: the same green, amber or red rules every morning.
+- Documentation for watches other than Garmin (untested), race preparation prompt, example answer.
+
 ## 1.2.0 (2026-12-24)
 - Move or reorganize workouts, keeping the weekly load.
 - Log how an activity or a day felt (effort, soreness, injury, comment).

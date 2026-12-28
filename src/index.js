@@ -29,7 +29,7 @@ async function authorize(request, env) {
     consent.headers.set('Content-Type', 'text/html; charset=utf-8');
     return new Response(`<!doctype html><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Garmin MCP sign-in</title>
+<title>Training connector sign-in</title>
 <h1>Authorize ${escape(details.clientName)}?</h1>
 <p>Access will be sent to <strong>${escape(details.redirectHost)}</strong>.</p>
 <form method="post">

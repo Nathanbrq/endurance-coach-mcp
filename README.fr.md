@@ -1,4 +1,4 @@
-# garmin-mcp
+# endurance-coach-mcp
 
 [English](README.md) | **Français**
 
@@ -6,7 +6,7 @@ Connecteur MCP personnel pour parler de son entraînement avec Claude.
 
 `Claude -> votre Cloudflare Worker -> Intervals.icu -> Garmin / MyWhoosh`
 
-[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Nathanbrq/garmin-mcp)
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Nathanbrq/endurance-coach-mcp)
 
 Chacun déploie **sa propre copie**, avec ses propres clés. Aucune donnée ne passe par l'auteur.
 
@@ -15,6 +15,25 @@ Chacun déploie **sa propre copie**, avec ses propres clés. Aucune donnée ne p
 - Écriture : créer, remplacer, supprimer une séance (course à pied, vélo, natation, musculation) ou une course (priorité A, B, C, triathlon compris).
 
 - Aussi : déplacer des séances, noter effort et douleurs, noter ses indisponibilités, mettre à jour ses seuils (avec accord).
+- Coach : forme du jour (vert, orange, rouge) selon des règles fixes, et diagnostic de la configuration.
+
+## Montres compatibles
+Tout passe par Intervals.icu : le connecteur n'est pas lié à une marque.
+
+| Montre | État |
+|---|---|
+| Garmin | testée |
+| Coros | devrait fonctionner via Intervals.icu, **non testée** : retours bienvenus |
+| Suunto, Wahoo, Zepp | idem, non testées ; les fonctions dépendent de ce qu'Intervals.icu permet |
+| Polar | données seulement : pas d'envoi de séances vers la montre |
+
+Après l'installation, demandez à Claude **« Vérifie ma configuration »** : il indique ce qui manque.
+
+## Exemple de réponse
+*Données fictives.*
+
+> **Forme : orange.** 5,6 h de sommeil (moins de 6 h). VFC 58 (médiane 61), FC au repos 49 (médiane 48).
+> **Aujourd'hui :** vélo, 1 h d'endurance. **Proposition :** la garder, sans les sprints de fin. Je la modifie ?
 
 ## Prérequis
 - Un compte [Intervals.icu](https://intervals.icu), relié à Garmin Connect (dans Settings, activer
@@ -65,7 +84,7 @@ Remplacez les parties entre [crochets]. Le connecteur doit être activé pour la
 ```text
 Tu es mon coach [triathlon]. Envoie-moi mon récap du matin, court et lisible sur téléphone.
 
-Source : mon connecteur Garmin (Intervals.icu). S'il est indisponible ou en erreur, dis-le et n'invente aucune donnée.
+Source : mon connecteur d'entraînement (Intervals.icu). S'il est indisponible ou en erreur, dis-le et n'invente aucune donnée.
 
 Lis les valeurs à jour à chaque fois, sans rien supposer : poids (dernière pesée du bien-être, sinon profil), FTP
 (profil), niveau à pied (meilleures allures des 90 derniers jours), courses et objectifs (calendrier sur 12 mois),
@@ -74,7 +93,7 @@ bien-être des 14 derniers jours, activités des 7 derniers jours, séances d'hi
 Mon objectif de sommeil : au moins [7] h. Mes contraintes : [ex. pas de course le midi certaines semaines].
 
 1. État : sommeil de la nuit, VFC et FC au repos comparées à ma médiane sur 14 jours, forme (ctl), fatigue (atl).
-   Verdict en une ligne : vert, orange ou rouge. Si la nuit n'est pas remontée, dis-le. Ignore les valeurs aberrantes.
+   Utilise get_readiness pour le verdict : vert, orange, rouge ou inconnu. Si la nuit n'est pas remontée, dis-le. Ignore les valeurs aberrantes.
 2. Hier : prévu contre réalisé.
 3. Séance(s) du jour avec les cibles, ou dis qu'il n'y en a pas.
 4. Si sommeil < 6 h, VFC nettement sous la médiane, FC au repos +5 bpm ou fatigue très au-dessus de la forme,
@@ -92,7 +111,7 @@ Créez une seconde tâche planifiée, par exemple chaque dimanche à 9h.
 ```text
 Tu es mon coach [triathlon]. Envoie-moi mon bilan de la semaine, court et lisible sur téléphone.
 
-Source : mon connecteur Garmin (Intervals.icu). S'il est indisponible ou en erreur, dis-le et n'invente aucune donnée.
+Source : mon connecteur d'entraînement (Intervals.icu). S'il est indisponible ou en erreur, dis-le et n'invente aucune donnée.
 Lis les valeurs à jour à chaque fois : seuils, courses et objectifs, bien-être des 14 derniers jours, activités et
 séances prévues de lundi dernier à aujourd'hui, séances prévues la semaine prochaine.
 
@@ -104,6 +123,14 @@ séances prévues de lundi dernier à aujourd'hui, séances prévues la semaine 
 
 NE MODIFIE JAMAIS le calendrier ni un seuil sans mon accord. Termine en me demandant si j'ai une douleur ou une gêne,
 et propose de le noter. Ce ne sont pas des avis médicaux.
+```
+
+### Préparation de course (à la demande)
+```text
+Prépare ma prochaine course. Lis mon calendrier, mon profil, mes meilleures allures et puissances et mon
+entraînement récent. Donne un objectif réaliste et un objectif prudent, l'allure ou la puissance par portion,
+un plan de nutrition et d'hydratation avec les horaires, et une liste pour la veille. Signale ce qui est une
+estimation. Ne modifie pas mon calendrier.
 ```
 
 Les questions ponctuelles marchent aussi : « Quel est mon état de fatigue ? », « Quel chrono puis-je viser sur ma

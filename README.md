@@ -1,4 +1,4 @@
-# garmin-mcp
+# endurance-coach-mcp
 
 **English** | [Français](README.fr.md)
 
@@ -6,7 +6,7 @@ A personal MCP connector to talk about your training with Claude.
 
 `Claude -> your Cloudflare Worker -> Intervals.icu -> Garmin / MyWhoosh`
 
-[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Nathanbrq/garmin-mcp)
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Nathanbrq/endurance-coach-mcp)
 
 Everyone deploys **their own copy**, with their own keys. No data goes through the author.
 
@@ -15,6 +15,25 @@ Everyone deploys **their own copy**, with their own keys. No data goes through t
 - Write: create, replace and delete workouts (run, bike, swim, strength) and races (priority A, B, C, triathlon included).
 
 - Also: move workouts, log effort and soreness, mark days off, update thresholds (on your approval).
+- Coach: daily readiness (green, amber, red) from fixed rules, and a setup check.
+
+## Supported watches
+Everything goes through Intervals.icu, so the connector is not tied to one brand.
+
+| Watch | Status |
+|---|---|
+| Garmin | tested |
+| Coros | should work through Intervals.icu, **not tested**: feedback welcome |
+| Suunto, Wahoo, Zepp | same, not tested; features depend on what Intervals.icu supports |
+| Polar | data only: planned workouts cannot be sent to the watch |
+
+After setup, ask Claude **"Check my setup"**: it tells you what is missing.
+
+## Example answer
+*Made-up data.*
+
+> **Readiness: amber.** 5.6 h of sleep (under 6 h). HRV 58 (median 61), resting HR 49 (median 48).
+> **Today:** bike, 1 h endurance. **Suggestion:** keep it, but skip the final sprints. Shall I change it?
 
 ## Requirements
 - An [Intervals.icu](https://intervals.icu) account linked to Garmin Connect (in Settings, enable
@@ -65,7 +84,7 @@ Replace the parts in [brackets]. The connector must be enabled for the task.
 ```text
 You are my [triathlon] coach. Send me my morning briefing, short and readable on a phone.
 
-Source: my Garmin connector (Intervals.icu). If it is unavailable or returns an error, say so and never make up data.
+Source: my training connector (Intervals.icu). If it is unavailable or returns an error, say so and never make up data.
 
 Read current values every time, without assuming any: weight (latest wellness entry, otherwise profile), FTP
 (profile), running level (best paces over the last 90 days), races and goals (calendar, next 12 months),
@@ -74,7 +93,7 @@ wellness over the last 14 days, activities over the last 7 days, planned workout
 My sleep goal: at least [7] hours. My constraints: [e.g. no lunchtime run on some weeks].
 
 1. Status: last night's sleep, HRV and resting HR against my 14-day median, fitness (ctl), fatigue (atl).
-   One-line verdict: green, amber or red. If last night has not synced yet, say so. Ignore obvious outliers.
+   Use get_readiness for the verdict: green, amber, red or unknown. If last night has not synced yet, say so. Ignore obvious outliers.
 2. Yesterday: planned versus done.
 3. Today's workout(s) with targets, or say there is none.
 4. If sleep is under 6 h, HRV clearly below the median, resting HR up 5 bpm or fatigue far above fitness,
@@ -92,7 +111,7 @@ Create a second scheduled task, for example every Sunday at 9:00.
 ```text
 You are my [triathlon] coach. Send me my weekly review, short and readable on a phone.
 
-Source: my Garmin connector (Intervals.icu). If it is unavailable or returns an error, say so and never make up data.
+Source: my training connector (Intervals.icu). If it is unavailable or returns an error, say so and never make up data.
 Read current values every time: thresholds, races and goals, wellness of the last 14 days, activities and planned
 workouts from last Monday to today, planned workouts of next week.
 
@@ -104,6 +123,13 @@ workouts from last Monday to today, planned workouts of next week.
 
 NEVER change the calendar or a threshold without my approval. End by asking about pain or discomfort, and offer to
 log my answer. This is not medical advice.
+```
+
+### Race preparation (on demand)
+```text
+Prepare my next race. Read my calendar, profile, best paces and power, and recent training. Give me a realistic
+target and a safer one, pacing or power per segment, a fueling and hydration plan with timings, and a checklist
+for the day before. Say what is an estimate. Do not change my calendar.
 ```
 
 One-off questions work too: "How tired am I today?", "What time can I expect at my next race?",

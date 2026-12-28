@@ -1,5 +1,5 @@
 {
-  "name": "garmin-mcp",
+  "name": "endurance-coach-mcp",
   "main": "src/index.js",
   "workers_dev": true,
   "preview_urls": false,

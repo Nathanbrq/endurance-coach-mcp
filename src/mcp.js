@@ -1,5 +1,6 @@
 // Stateless MCP server (Streamable HTTP, JSON responses) on top of the Intervals.icu API.
 import * as format from './format.js';
+import * as insights from './insights.js';
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const DAY = 86_400_000;
@@ -92,6 +93,28 @@ async function onlyWorkout(env, id, extra = []) {
 
 const tools = [
   {
+    name: 'check_setup',
+    description: 'Diagnose the configuration: linked watch, workout upload, sleep and HRV arriving, thresholds. Use it when something is missing or on first use. today = current date.',
+    inputSchema: schema({ today: { type: 'string', description: 'YYYY-MM-DD' } }, ['today']),
+    annotations: read,
+    run: async (env, a) => {
+      const today = checkDate(a.today);
+      const range = `oldest=${addDays(today, -13)}&newest=${today}`;
+      const [athlete, wellness, activities] = await Promise.all([api(env, ''), api(env, `/wellness?${range}`), api(env, `/activities?${range}`)]);
+      return insights.setup(athlete, wellness, activities);
+    },
+  },
+  {
+    name: 'get_readiness',
+    description: 'Readiness verdict for a day (green, amber, red or unknown) from fixed rules on sleep, HRV, resting HR, load and logged pain. Use it for morning briefings. Not medical advice.',
+    inputSchema: schema({ date: { type: 'string', description: 'YYYY-MM-DD' } }, ['date']),
+    annotations: read,
+    run: async (env, a) => {
+      const date = checkDate(a.date);
+      return insights.readiness(await api(env, `/wellness?oldest=${addDays(date, -14)}&newest=${date}`), date);
+    },
+  },
+  {
     name: 'get_profile',
     description: 'Athlete profile: age, weight, thresholds, pace and heart rate zones.',
     inputSchema: schema({}, []),
@@ -144,7 +167,7 @@ const tools = [
   },
   {
     name: 'create_workout',
-    description: 'Create a planned workout; Intervals.icu forwards it to Garmin.',
+    description: 'Create a planned workout; Intervals.icu forwards it to the linked watch.',
     inputSchema: schema(workout, ['date', 'name', 'sport', 'steps']),
     annotations: { readOnlyHint: false, destructiveHint: false },
     run: (env, a) => {
@@ -305,7 +328,7 @@ export async function handleMcp(request, env) {
     return reply({
       protocolVersion: VERSIONS.includes(params.protocolVersion) ? params.protocolVersion : VERSIONS[0],
       capabilities: { tools: {} },
-      serverInfo: { name: 'garmin-intervals', version: '1.2.0' },
+      serverInfo: { name: 'endurance-coach', version: '1.3.0' },
     });
   }
   if (method === 'ping') return reply({});

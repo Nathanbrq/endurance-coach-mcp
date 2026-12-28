@@ -9,12 +9,15 @@ import { join } from 'node:path';
 
 const calls = [];
 function reply(url) {
-  if (url.includes('/events?')) return [];
+  if (url.includes('/events?') || url.includes('/activities?oldest=2026-12-11')) return [];
   if (url.endsWith('/events/7')) return { id: 7, category: 'NOTE' };
   if (url.endsWith('/events/8')) return { id: 8, category: 'WORKOUT', start_date_local: '2026-12-28T00:00:00', end_date_local: '2026-12-29T00:00:00' };
   if (url.includes('/sport-settings/')) return { ftp: 260, threshold_pace: 4 };
   if (url.includes('/wellness/')) return { id: '2026-12-24', comments: 'old' };
   if (url.endsWith('/activity/i42')) return { id: 'i42', description: 'before' };
+  if (url.includes('newest=2026-11-10')) return [
+    ...[1, 2, 3, 4, 5].map((d) => ({ id: `2026-11-0${d}`, hrv: 60, restingHR: 48 })),
+    { id: '2026-11-10', hrv: 45, restingHR: 55, sleepSecs: 18000, ctl: 40, atl: 45 }];
   if (url.includes('/wellness')) return [{ id: '2026-12-22', hrv: 55, empty: null, updated: 'x', sportInfo: [{ type: 'Ride', eftp: 225.3 }] }];
   if (url.includes('/activity/')) return { id: 'i42', secret: 'x', icu_intervals: [{ type: 'WORK', distance: 1000, average_heartrate: 180, start_index: 3 }] };
   if (url.includes('/pace-curves')) return { list: [{ label: '90 days', distance: [50, 1000, 1200], values: [8, 205, 260], activity_id: ['a', 'a', 'a'] }], activities: { a: { start_date_local: '2026-12-01T10:00:00' } } };
@@ -34,7 +37,7 @@ const fake = createServer((req, res) => {
 const password = 'a-very-long-test-password';
 const base = 'http://localhost:8787';
 // Fresh local storage each run, so that the rate limit of a previous run is forgotten.
-const state = mkdtempSync(join(tmpdir(), 'garmin-mcp-'));
+const state = mkdtempSync(join(tmpdir(), 'endurance-coach-'));
 const dev = spawn('npx', ['wrangler', 'dev', '--port', '8787', '--var', `MCP_PASSWORD:${password}`,
   '--persist-to', state, '--var', 'INTERVALS_API_KEY:k', '--var', 'INTERVALS_ATHLETE_ID:i1', '--var', 'INTERVALS_BASE:http://localhost:8899'],
   { detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -73,7 +76,7 @@ try {
     headers: { Authorization: `Bearer ${tok.access_token}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) })).json();
   assert.equal((await rpc('initialize', { protocolVersion: '2025-06-18' })).result.protocolVersion, '2025-06-18');
-  assert.equal((await rpc('tools/list')).result.tools.length, 16);
+  assert.equal((await rpc('tools/list')).result.tools.length, 18);
   const call = async (name, args) => (await rpc('tools/call', { name, arguments: args })).result;
   assert.equal((await call('get_wellness', { oldest: '2026-12-01', newest: '2026-12-22' })).content[0].text, '[{"id":"2026-12-22","hrv":55,"ride_eftp":225}]');
   assert.equal((await call('get_profile', {})).content[0].text,
@@ -99,6 +102,13 @@ try {
   assert.equal((await call('delete_workout', { id: 7 })).isError, true);
   assert.ok(!calls.some((c) => c.method === 'DELETE'));
   assert.equal((await call('get_activities', { oldest: 'x', newest: 'y' })).isError, true);
+  const json = async (name, args) => JSON.parse((await call(name, args)).content[0].text);
+  const bad = await json('get_readiness', { date: '2026-11-10' });
+  assert.equal(bad.verdict, 'red');
+  assert.equal(bad.reasons.length, 3);
+  assert.equal((await json('get_readiness', { date: '2026-11-20' })).verdict, 'unknown');
+  const report = await json('check_setup', { today: '2026-12-24' });
+  assert.ok(report.to_fix.some((m) => m.startsWith('No watch is linked')));
   const sent = () => JSON.parse(calls.at(-1).body);
   await call('move_workout', { id: 8, date: '2026-12-31' });
   assert.deepEqual(sent(), { start_date_local: '2026-12-31T00:00:00', end_date_local: '2027-01-01T00:00:00' });
