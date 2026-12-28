@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   sync:
-    if: github.repository != 'Nathanbrq/garmin-mcp'
+    if: github.repository != 'Nathanbrq/endurance-coach-mcp'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -17,7 +17,7 @@ jobs:
         run: |
           set -euo pipefail
           up="$RUNNER_TEMP/upstream"
-          git clone --depth 1 https://github.com/Nathanbrq/garmin-mcp.git "$up"
+          git clone --depth 1 https://github.com/Nathanbrq/endurance-coach-mcp.git "$up"
           rm -rf src test
           cp -R "$up/src" "$up/test" .
           cp "$up/package.json" "$up/package-lock.json" .
